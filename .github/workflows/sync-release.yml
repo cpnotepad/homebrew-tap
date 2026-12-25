@@ -1,0 +1,106 @@
+name: Verify release and synchronize Homebrew Cask
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Casks/**
+      - scripts/**
+      - .github/workflows/sync-release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-tap-sync
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.release.outputs.changed }}
+      version: ${{ steps.release.outputs.version }}
+      arm_sha: ${{ steps.release.outputs.arm_sha }}
+      intel_sha: ${{ steps.release.outputs.intel_sha }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: ruby -c Casks/notepadcp.rb
+      - name: Verify public stable release, CI provenance and architecture-specific assets
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ "$EVENT_NAME" != schedule ]]; then options+=(--force-download); fi
+          python3 scripts/sync_cask.py "${options[@]}" --github-output "$GITHUB_OUTPUT"
+
+  publish:
+    needs: inspect
+    if: needs.inspect.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: main
+      - name: Commit the verified Cask update
+        env:
+          VERSION: ${{ needs.inspect.outputs.version }}
+          ARM_SHA: ${{ needs.inspect.outputs.arm_sha }}
+          INTEL_SHA: ${{ needs.inspect.outputs.intel_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_cask.py --apply-verified "$VERSION" "$ARM_SHA" "$INTEL_SHA"
+          ruby -c Casks/notepadcp.rb
+          git diff --check
+          if git diff --quiet -- Casks/notepadcp.rb; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Casks/notepadcp.rb
+          git commit -m "Update NotepadCP Cask to $VERSION"
+          git push origin HEAD:main
+
+  install-check:
+    needs: [inspect, publish]
+    if: >-
+      always() && needs.inspect.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.inspect.outputs.changed == 'true' || github.event_name != 'schedule')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Install and inspect the public Homebrew Cask
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          EXPECTED_VERSION: ${{ needs.inspect.outputs.version }}
+        run: |
+          set -euo pipefail
+          brew --version
+          brew install --cask cpnotepad/tap/notepadcp --appdir="$RUNNER_TEMP/apps"
+          app="$RUNNER_TEMP/apps/NotepadCP.app"
+          test -d "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/NotepadCP")" = "$EXPECTED_ARCH"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$EXPECTED_VERSION"
+          codesign --verify --strict "$app"
+          echo "Cask installation, bundle metadata, architecture and existing signature verified. This test does not claim Apple notarization or Gatekeeper approval."

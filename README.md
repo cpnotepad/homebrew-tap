@@ -1,0 +1,47 @@
+# NotepadCP Homebrew Tap
+
+Install the latest verified stable release on macOS (Intel or Apple Silicon):
+
+```sh
+brew install --cask cpnotepad/tap/notepadcp
+```
+
+Upgrade or remove the app:
+
+```sh
+brew upgrade --cask cpnotepad/tap/notepadcp
+brew uninstall --cask notepadcp
+```
+
+The Cask uses the architecture-specific ZIPs from the
+[official NotepadCP release](https://github.com/cpnotepad/notepadcp/releases),
+with fixed SHA-256 checksums. Removing the Cask does not intentionally remove
+your files or user settings.
+
+This tap is maintained by NotepadCP, not the Homebrew project. Current upstream
+macOS packages are ad-hoc signed and not Apple Developer ID signed or notarized.
+Homebrew does not bypass macOS security protections.
+
+## Maintenance
+
+[Sync workflow](https://github.com/cpnotepad/homebrew-tap/actions/workflows/sync-release.yml)
+checks hourly and can be run manually. It checks a public, stable GitHub Release,
+the exact tag commit and successful desktop CI run, every published asset digest
+against `SHA256SUMS`, and both downloaded macOS ZIPs when updating. It refuses
+downgrades and same-version checksum changes. The read-only inspection job
+hands validated version and digests to the write-scoped publish job. Only the
+tap's own `GITHUB_TOKEN` is used for a normal fast-forward Cask update; no
+cross-repository token or signing credential is needed.
+
+For a local verification, run:
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 scripts/sync_cask.py --force-download
+```
+
+## 简体中文
+
+使用上面的命令安装、升级与卸载 NotepadCP，自动匹配 Apple Silicon 和 Intel。
+每小时检查正式发布，在通过双架构 ZIP、SHA-256 和发布工作流来源验证后更新 Cask。
+目前 macOS 安装包仅 ad-hoc 签名，未经 Apple Developer ID 签名或公证。
