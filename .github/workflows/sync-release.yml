@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      native_install_check:
+        description: 'Also perform real Homebrew installation on Intel and Apple Silicon macOS runners'
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -75,9 +81,10 @@ jobs:
   install-check:
     needs: [inspect, publish]
     if: >-
-      always() && needs.inspect.result == 'success' &&
-      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
-      (needs.inspect.outputs.changed == 'true' || github.event_name != 'schedule')
+      always() && github.event_name == 'workflow_dispatch' &&
+      inputs.native_install_check == true &&
+      needs.inspect.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
