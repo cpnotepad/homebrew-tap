@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
 import io
+import os
 import plistlib
 import struct
 import unittest
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from macos_release_zip import CPU, EXEC, PLIST, verify_macos_zip
-from sync_cask import assess, checksums, current, render, apply
+from sync_cask import API, DOWNLOAD, SafeRedirect, assess, checksums, current, render, apply, request_for
 
 
 def fixture(arch, version="0.3.5", extra=None):
@@ -27,6 +29,26 @@ def fixture(arch, version="0.3.5", extra=None):
 
 
 class VerifyTests(unittest.TestCase):
+    def test_api_authentication_does_not_reach_downloads_or_redirects(self):
+        # This is a deliberately fake test credential, never a real secret.
+        with patch.dict(os.environ, {"NOTEPADCP_GITHUB_API_TOKEN": "fake-test-value"}):
+            api_req = request_for(API + "/releases/latest")
+            self.assertEqual(api_req.get_header("Authorization"), "Bearer fake-test-value")
+            self.assertNotIn("Authorization", api_req.headers)
+            archive_req = request_for(DOWNLOAD + "v0.3.5/test.zip")
+            self.assertFalse(archive_req.has_header("Authorization"))
+            redirect = "https://release-assets.githubusercontent.com/test.zip"
+            with self.assertRaises(ValueError):
+                SafeRedirect().redirect_request(api_req, None, 302, "Found", {}, redirect)
+            redirected = SafeRedirect().redirect_request(archive_req, None, 302, "Found", {}, redirect)
+            self.assertFalse(redirected.has_header("Authorization"))
+            with self.assertRaises(ValueError):
+                request_for("https://api.github.com/repos/unrelated/project/releases/latest")
+            with self.assertRaises(ValueError):
+                SafeRedirect().redirect_request(archive_req, None, 302, "Found", {}, "https://not-github.test/file")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(request_for(API + "/releases/latest").has_header("Authorization"))
+
     def test_arch_version_and_layout(self):
         for arch in CPU:
             verify_macos_zip(fixture(arch), "0.3.5", arch)

@@ -30,8 +30,10 @@ the exact tag commit and successful desktop CI run, every published asset digest
 against `SHA256SUMS`, and both downloaded macOS ZIPs when updating. It refuses
 downgrades and same-version checksum changes. The read-only inspection job
 hands validated version and digests to the write-scoped publish job. Only the
-tap's own `GITHUB_TOKEN` is used for a normal fast-forward Cask update; no
-cross-repository token or signing credential is needed.
+tap's own ephemeral `GITHUB_TOKEN` is used for read-only public API metadata
+requests (avoiding the shared anonymous rate limit) and, separately, for a
+normal fast-forward Cask update. Public ZIP downloads never receive the token;
+no personal token or signing credential is needed.
 
 Automatic runs (including ordinary pushes) require only an Ubuntu runner.
 They verify the release and package contents without claiming an actual macOS

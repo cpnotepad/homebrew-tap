@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Verify and synchronize a public, stable NotepadCP release; no token is needed."""
+"""Verify and synchronize a public, stable NotepadCP release; optional read-only API authentication."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -29,6 +29,9 @@ def require(condition: bool, message: str) -> None:
 
 class SafeRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # API metadata must come from its exact public repository endpoint.
+        # Redirects are expected only for public release asset downloads.
+        require(not req.full_url.startswith(API + "/"), "Unexpected API redirect")
         target = urlsplit(newurl)
         require(
             target.scheme == "https"
@@ -40,9 +43,24 @@ class SafeRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def request_for(url: str) -> Request:
+    is_api = url.startswith(API + "/")
+    require(is_api or url.startswith(DOWNLOAD), "Unexpected request URL")
+    req = Request(url, headers={
+        "User-Agent": "NotepadCP-Homebrew-Tap",
+        "Accept": "application/vnd.github+json" if is_api else "application/octet-stream",
+    })
+    # On hosted Actions runners, the shared anonymous API quota is often
+    # exhausted. Use only the job's own ephemeral read-only GitHub token for
+    # these public metadata GETs. Never send credentials to ZIP downloads.
+    token = os.environ.get("NOTEPADCP_GITHUB_API_TOKEN") if is_api else None
+    if token:
+        req.add_unredirected_header("Authorization", "Bearer " + token)
+    return req
+
+
 def get(url: str, limit: int) -> bytes:
-    require(url.startswith(API + "/") or url.startswith(DOWNLOAD), "Unexpected request URL")
-    req = Request(url, headers={"User-Agent": "NotepadCP-Homebrew-Tap", "Accept": "application/json" if url.startswith(API) else "application/octet-stream"})
+    req = request_for(url)
     with build_opener(SafeRedirect()).open(req, timeout=45) as response:
         data = response.read(limit + 1)
     require(0 < len(data) <= limit, "Unexpected response size")

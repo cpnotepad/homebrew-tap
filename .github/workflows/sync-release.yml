@@ -44,6 +44,7 @@ jobs:
         id: release
         env:
           EVENT_NAME: ${{ github.event_name }}
+          NOTEPADCP_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           options=()
